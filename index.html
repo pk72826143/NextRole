@@ -86,6 +86,80 @@ select:disabled { cursor: default; opacity: .65; }
   select { appearance: auto; background: Canvas; border-color: ButtonText; }
   select::picker(select) { appearance: auto; }
 }
+
+html { scrollbar-gutter: stable; }
+html:has(dialog.job-drawer[open]) { overflow: hidden; }
+.nav button, .btn, .chip, .title {
+  transition: background-color .17s ease, border-color .17s ease, color .17s ease, box-shadow .17s ease;
+}
+.btn:hover { border-color: #8fa5d1; box-shadow: 0 2px 7px #172b4d14; }
+.btn.primary:hover { background: #193bb0; border-color: #193bb0; }
+.job { transition: border-color .18s ease, box-shadow .18s ease; }
+.job:hover, .job:focus-within { border-color: #bbc8e2; box-shadow: 0 4px 15px #172b4d0d; }
+#app.page-enter { animation: page-enter .24s ease-out both; }
+@keyframes page-enter {
+  from { opacity: .65; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+dialog.job-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(680px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 20px 0 0 20px;
+  overflow: hidden;
+}
+dialog.job-drawer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  animation: drawer-enter .28s cubic-bezier(.2,.75,.25,1) both;
+}
+dialog.job-drawer::backdrop { animation: backdrop-enter .25s ease-out both; }
+dialog.job-drawer.is-closing { animation: drawer-exit .2s ease-in both; }
+dialog.job-drawer.is-closing::backdrop { animation: backdrop-exit .2s ease-in both; }
+@keyframes drawer-enter { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes drawer-exit { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes backdrop-exit { from { opacity: 1; } to { opacity: 0; } }
+.drawer-top, .drawer-body, .drawer-footer { padding-inline: clamp(18px, 5vw, 34px); }
+.drawer-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-top .close { float: none; }
+.drawer-body {
+  padding-block: 27px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.drawer-body h2 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; margin-block: 6px 14px; }
+.drawer-body .copy, .drawer-body h2 { overflow-wrap: anywhere; }
+.drawer-body .copy { line-height: 1.7; }
+.drawer-footer {
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: #fff;
+}
+.drawer-footer .detail-actions { margin-top: 0; }
+.drawer-footer .notice:empty { display: none; }
+@media (max-width: 650px) {
+  dialog.job-drawer { border-radius: 0; border-inline-start: 0; }
+  .drawer-body { padding-block: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app.page-enter, dialog.job-drawer[open], dialog.job-drawer::backdrop { animation: none; }
+  .nav button, .btn, .chip, .title, .job { transition: none; }
+}
 </style></head>
 <body><header><div class="wrap bar"><div class="brand"><span class="logo">N</span>NextRole</div><nav class="nav" aria-label="Main navigation"><button data-view="jobs">Find jobs</button><button data-view="tech">Tech &amp; Career</button><button data-view="saved">Saved jobs</button></nav><!-- owner navigation --></div></header><main class="wrap" id="app"></main><footer><div class="wrap">NextRole · Tech jobs and career guides for India <span></span></div></footer><dialog id="detail"></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
@@ -97,6 +171,15 @@ const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('nextrole
 const write=(key,value)=>{localStorage.setItem('nextrole-'+key,JSON.stringify(value))};
 let jobs=[], articles=[], adminPosts=[], reports=[], session={admin:false,signedIn:false}, jobType='', recency='', saved=read('saved',[]), view='jobs', q='', quick='All jobs', mode='', experience='', place='', sort='Newest', editing=null, kind='Job', notice='';
 const app=document.querySelector('#app'), dialog=document.querySelector('#detail');
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+let closeTimer=null, routeVersion=0;
+function animateView(){
+ if(reducedMotion.matches)return;
+ app.classList.remove('page-enter');
+ void app.offsetWidth;
+ app.classList.add('page-enter');
+}
+app.addEventListener('animationend',e=>{if(e.target===app)app.classList.remove('page-enter');});
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const options=(items,active)=>items.map(x=>'<option'+(x===active?' selected':'')+'>'+safe(x)+'</option>').join('');
 const current=()=>jobs.filter(j=>j.status==='Published');
@@ -157,35 +240,77 @@ function openItem(item,isJob,{preview=false,navigate=true}={}){
  if(!preview&&navigate)history.pushState({detail:true},'',postPath(item,isJob));
  const url=!preview?new URL(postPath(item,isJob),location.href).href:'';
  const meta=isJob?[item.mode,item.experience,item.job_type,item.salary].filter(Boolean):[];
- if(dialog.open)dialog.close();
- dialog.innerHTML=`<button class="btn close" id="dismiss" aria-label="Close details">Close</button><p class="muted">${safe(isJob?item.company+' · '+item.location:item.category)}${item.published_at?' · '+safe(dateLabel(item.published_at)):''}</p><h2 id="detail-title">${safe(item.title)}</h2>${meta.length?`<div class="tags">${meta.map(t=>`<span class="tag">${safe(t)}</span>`).join('')}</div>`:''}<p class="copy">${safe(item.body)}</p>${isJob&&item.skills?`<p><strong>Skills</strong> · ${safe(item.skills)}</p>`:''}${isJob&&item.deadline?`<p class="notice">Apply by ${safe(formatDate(item.deadline))}</p>`:''}${isJob&&item.link_checked_at?`<p class="notice">Application link checked ${safe(formatDate(item.link_checked_at))}</p>`:''}
- <div class="row form-actions detail-actions">${preview?'<span class="tag">Draft preview</span>':isJob?item.status==='Closed'?'<span class="tag">Applications closed</span>':`<a class="btn primary" href="${safe(item.url)}" target="_blank" rel="noopener noreferrer">Apply on company site</a>`:`<button class="btn" data-view="jobs" data-category="${safe(item.category)}">Browse jobs</button>`}${url?`<button class="btn" data-share="${safe(url)}">Copy link</button>`:''}</div>
- ${isJob&&!preview&&item.status!=='Closed'?`<details class="notice"><summary>Report listing</summary><form id="report" data-id="${item.id}" class="row form-actions"><label>Reason<select name="reason">${options(['Broken application link','Suspicious listing','Role already closed'])}</select></label><button class="btn">Send report</button></form></details>`:''}<p id="detail-status" class="notice" role="status"></p>`;
+ const closed=isJob&&item.status==='Closed';
+ const closeButton='<button class="btn close" id="dismiss" aria-label="Close details" autofocus>Close</button>';
+ const content=`<p class="muted">${safe(isJob?item.company+' · '+item.location:item.category)}${item.published_at?' · '+safe(dateLabel(item.published_at)):''}</p><h2 id="detail-title">${safe(item.title)}</h2>
+ ${meta.length?`<div class="tags">${meta.map(t=>`<span class="tag">${safe(t)}</span>`).join('')}</div>`:''}<p class="copy">${safe(item.body)}</p>
+ ${isJob&&item.skills?`<p><strong>Skills</strong> · ${safe(item.skills)}</p>`:''}
+ ${isJob&&item.deadline?`<p class="notice">Apply by ${safe(formatDate(item.deadline))}</p>`:''}
+ ${isJob&&item.link_checked_at?`<p class="notice">Application link checked ${safe(formatDate(item.link_checked_at))}</p>`:''}`;
+ const actions=`<div class="row form-actions detail-actions">
+ ${preview?'<span class="tag">Draft preview</span>':isJob?closed?'<span class="tag">Applications closed</span>':`<a class="btn primary" href="${safe(item.url)}" target="_blank" rel="noopener noreferrer">Apply on company site</a>`:
+ `<button class="btn" data-view="jobs" data-category="${safe(item.category)}">Browse jobs</button>`}
+ ${url?`<button class="btn" data-share="${safe(url)}">Copy link</button>`:''}</div><p id="detail-status" class="notice" role="status"></p>`;
+ const report=isJob&&!preview&&!closed?`<details class="notice"><summary>Report listing</summary><form id="report" data-id="${item.id}" class="row form-actions"><label>Reason<select name="reason">${options(['Broken application link','Suspicious listing','Role already closed'])}</select></label><button class="btn">Send report</button></form></details>`:'';
+ clearTimeout(closeTimer);
+ dialog.classList.remove('is-closing');
+ dialog.classList.toggle('job-drawer',isJob);
+ dialog.innerHTML=isJob?`<div class="drawer-top"><strong>Job details</strong>${closeButton}</div><div class="drawer-body">${content}${report}</div><div class="drawer-footer">${actions}</div>`:
+ `${closeButton}${content}${actions}`;
  dialog.setAttribute('aria-labelledby','detail-title');
- dialog.showModal();
+ if(!dialog.open)dialog.showModal();
+ else dialog.querySelector('#dismiss').focus();
 }
-function resetDetailPath(){
- if(publicDetail.test(detailPath()))history.replaceState({},'',viewPaths[view]);
+function closeDetails({updateUrl=true,animated=true}={}){
+ if(!dialog.open)return;
+ clearTimeout(closeTimer);
+ const finish=()=>{
+  dialog.close();
+  dialog.classList.remove('is-closing');
+  if(!updateUrl||!publicDetail.test(detailPath()))return;
+  if(history.state?.detail)history.back();
+  else history.replaceState({},'',viewPaths[view]);
+ };
+ if(!animated||reducedMotion.matches||!dialog.classList.contains('job-drawer')){
+  finish();
+ }else{
+  dialog.classList.add('is-closing');
+  closeTimer=setTimeout(finish,200);
+ }
 }
-dialog.addEventListener('close',()=>{if(!dialog.open)resetDetailPath();});
+dialog.addEventListener('cancel',e=>{e.preventDefault();closeDetails();});
+dialog.addEventListener('click',e=>{
+ if(e.target!==dialog)return;
+ const {left,right,top,bottom}=dialog.getBoundingClientRect();
+ if(e.clientX<left||e.clientX>right||e.clientY<top||e.clientY>bottom)closeDetails();
+});
 async function route(){
- view=queryPath();
- render();
+ const version=++routeVersion;
+ const next=queryPath();
+ const changed=next!==view;
+ view=next;
+ if(changed||!app.querySelector('h1,h2,article,.panel'))render();
+ if(changed)animateView();
  const path=publicDetail.exec(detailPath());
  if(!path)return;
  let item=(path[1]==='jobs'?jobs:articles).find(x=>x.id===path[2]);
  if(!item)try{item=await request('/api/post/'+path[1]+'/'+path[2]);}catch{}
+ if(version!==routeVersion)return;
  if(item)openItem(item,path[1]==='jobs',{navigate:false});
  else app.insertAdjacentHTML('afterbegin','<div class="panel page">This post is unavailable.</div>');
 }
-window.addEventListener('popstate',()=>{if(dialog.open)dialog.close();route();});
+window.addEventListener('popstate',()=>{closeDetails({updateUrl:false,animated:false});route();});
 async function changeView(next,category){
+ const version=++routeVersion;
  if(category&&jobs.some(j=>j.category===category)){q=category;quick='All jobs';mode=experience=place=jobType=recency='';}
- view=next;
- history.pushState({},'',viewPaths[view]);
- if(dialog.open)dialog.close();
+ closeDetails({updateUrl:false,animated:false});
  if(next==='studio')try{await loadAdmin();}catch(error){notice=error.message;}
- render();window.scrollTo(0,0);
+ if(version!==routeVersion)return;
+ view=next;
+ if(location.search!==viewPaths[view])history.pushState({},'',viewPaths[view]);
+ render();
+ animateView();
+ window.scrollTo({top:0,behavior:reducedMotion.matches?'instant':'smooth'});
 }
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
@@ -194,7 +319,7 @@ document.addEventListener('click',async e=>{
  else if(d.save){saved=saved.includes(d.save)?saved.filter(x=>x!==d.save):[...saved,d.save];write('saved',saved);render();[...app.querySelectorAll('[data-save]')].find(el=>el.dataset.save===d.save)?.focus();}
  else if(d.job)openItem(jobs.find(x=>x.id===d.job),true);
  else if(d.article)openItem(articles.find(x=>x.id===d.article),false);
- else if(b.id==='dismiss')dialog.close();
+ else if(b.id==='dismiss')closeDetails();
  else if(b.id==='clear'){q=mode=experience=place=jobType=recency='';quick='All jobs';sort='Newest';render();}
  else if(d.kind||d.edit||d.duplicate||b.id==='new'){
   kind=d.kind||kind;
@@ -284,8 +409,10 @@ async function start(){
   const [identity]=await Promise.all([request('/api/session'),refresh()]);
   session=identity;
   if(session.admin)document.querySelector('header .bar').insertAdjacentHTML('beforeend','<button class="btn" data-view="studio">Posting dashboard</button>');
-  if(queryPath()==='studio')await loadAdmin();
-  await route();
+  view=queryPath();
+  if(view==='studio')await loadAdmin();
+  render();
+  if(publicDetail.test(detailPath()))await route();
  }catch(error){
   app.innerHTML='<section class="panel page" role="alert">'+safe(error.message)+'</section>';
  }
